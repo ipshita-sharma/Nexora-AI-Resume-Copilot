@@ -200,6 +200,7 @@ async def test_failed_resume_analysis_does_not_persist_upload_artifact(monkeypat
     monkeypatch.setattr(resumes_api, "ensure_user", fake_ensure_user)
     monkeypatch.setattr(resumes_api, "parse_resume_file", fake_parse_resume_file)
     monkeypatch.setattr(resumes_api.ResumeAnalyzer, "analyze", fake_analyze)
+    monkeypatch.setattr(resumes_api, "reserve_ai_quota", AsyncMock())
     monkeypatch.setattr(resumes_api.StorageProvider, "save_bytes", save_bytes)
 
     with pytest.raises(AIResponseError):

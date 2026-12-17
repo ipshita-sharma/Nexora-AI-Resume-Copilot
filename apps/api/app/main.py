@@ -12,6 +12,8 @@ from app.db.init_db import create_tables
 from app.db.session import engine
 from app.middleware.rate_limit import InMemoryRateLimitMiddleware
 from app.services.ai.llm import AIProviderError, AIResponseError
+from app.services.ai.quota import AIQuotaExceeded
+from app.services.storage.provider import StorageProviderError
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -54,6 +56,23 @@ async def ai_provider_error_handler(_request: Request, _exc: AIProviderError):
     return JSONResponse(
         status_code=503,
         content={"detail": "AI service is temporarily unavailable. Please try again."},
+    )
+
+
+@app.exception_handler(AIQuotaExceeded)
+async def ai_quota_handler(_request: Request, _exc: AIQuotaExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "AI request limit reached. Please retry shortly."},
+        headers={"Retry-After": "60"},
+    )
+
+
+@app.exception_handler(StorageProviderError)
+async def storage_provider_error_handler(_request: Request, _exc: StorageProviderError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Document storage is temporarily unavailable. Please try again."},
     )
 
 

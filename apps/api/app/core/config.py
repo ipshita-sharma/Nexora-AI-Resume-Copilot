@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     max_resume_text_chars: int = Field(default=50_000, ge=1_000, le=500_000)
     ai_request_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
     ai_retry_count: int = Field(default=1, ge=0, le=3)
+    ai_user_requests_per_minute: int = Field(default=4, ge=1, le=100)
+    ai_global_requests_per_minute: int = Field(default=8, ge=1, le=1_000)
+    db_pool_size: int = Field(default=3, ge=1, le=20)
+    db_max_overflow: int = Field(default=2, ge=0, le=20)
 
     clerk_jwt_issuer: str | None = None
     clerk_jwks_url: str | None = None

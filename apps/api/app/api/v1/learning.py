@@ -5,6 +5,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.schemas.learning import LearningRoadmapRequest, LearningRoadmapResponse
 from app.services.ai.learning_engine import LearningEngine
 from app.services.ai.llm import AIResponseError
+from app.services.ai.quota import reserve_ai_quota
 from app.services.persistence.learning import replace_learning_recommendations
 from app.services.security.users import ensure_user
 
@@ -18,6 +19,7 @@ async def roadmap(payload: LearningRoadmapRequest, current_user: CurrentUser, db
     # ensure_user may have opened a read transaction; recommendation replacement
     # starts only after AI generation and validation have completed.
     await db.rollback()
+    await reserve_ai_quota(db, user_id)
     result = await LearningEngine().roadmap(
     target_role=payload.target_role,
     timeline=payload.timeline,

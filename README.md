@@ -63,6 +63,14 @@ pip install -e ".[dev]"
 uvicorn app.main:app --reload --port 8000
 ```
 
+Sentence-transformer/PyTorch support is optional because it is not suitable
+for the default Render Free memory budget. The default install uses the
+deterministic hashing embedding fallback. Enable local ML only when needed:
+
+```bash
+pip install -e ".[dev,ml]"
+```
+
 API docs are available at `http://localhost:8000/docs`.
 
 Important endpoints:
@@ -140,16 +148,27 @@ Frontend on Vercel:
 - Output: Next.js default
 - Required env: `NEXT_PUBLIC_API_URL`, Clerk keys
 
-Backend on Render/Railway:
+Backend on Render Free:
 
 - Root directory: `apps/api`
 - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 - Required env: `DATABASE_URL`, `BACKEND_CORS_ORIGINS`, AI provider keys
+- Blueprint: `infra/render.yaml` (Python runtime, Free plan, `$PORT`, `/health`)
+- Run `alembic upgrade head` manually against a fresh Neon database before
+  first traffic; the Free plan does not run `preDeployCommand`
 
-Database on Neon/Supabase:
+Database on Neon:
 
-- Use a PostgreSQL connection string.
+- Use a fresh PostgreSQL database and a pooled asyncpg runtime URL.
+- Use a separate direct asyncpg URL for controlled Alembic migrations.
+- TLS is required; the backend translates `sslmode=require` to asyncpg's
+  `ssl=require` and removes incompatible `channel_binding` query text.
 - Enable `pgvector` when available for future vector persistence.
+
+Hosted document storage must be private S3-compatible storage or authenticated
+Cloudinary. Local disk is development-only, and the public demo should use
+synthetic records. Authenticated per-user/global AI minute limits protect the
+shared Groq quota.
 
 ## Development Notes
 

@@ -4,6 +4,8 @@
 
 ```bash
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/copilot
+# Optional direct URL for a controlled Alembic release; do not use as app runtime URL.
+ALEMBIC_DATABASE_URL=
 BACKEND_CORS_ORIGINS=http://localhost:3000
 NEXT_PUBLIC_API_URL=http://localhost:8000
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
@@ -44,6 +46,8 @@ GROQ_MODEL=openai/gpt-oss-120b
 GROQ_FAST_MODEL=openai/gpt-oss-20b
 AI_REQUEST_TIMEOUT_SECONDS=30
 AI_RETRY_COUNT=1
+AI_USER_REQUESTS_PER_MINUTE=4
+AI_GLOBAL_REQUESTS_PER_MINUTE=8
 ```
 
 `GROQ_MODEL` is the complex-workflow model. `GROQ_FAST_MODEL` is the faster conversational model used by the AI assistant. Keep both model IDs configurable through environment variables; do not commit actual credentials.
@@ -55,6 +59,9 @@ Enable local Hugging Face sentence-transformer embeddings when the model is avai
 ENABLE_SENTENCE_TRANSFORMERS=true
 EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 ```
+
+The default installation omits the ML extra and uses deterministic hashing
+embeddings. Install local ML support explicitly with `pip install -e ".[ml]"`.
 
 ## Storage
 
@@ -72,6 +79,10 @@ STORAGE_PROVIDER=cloudinary
 CLOUDINARY_URL=cloudinary://...
 ```
 
+Uploaded Cloudinary raw assets are stored with authenticated delivery. Future
+downloads must use Cloudinary's time-limited signed download URL helper; never
+publish `secure_url` values as public resume links.
+
 S3:
 
 ```bash
@@ -80,6 +91,26 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
 S3_BUCKET=...
+```
+
+Keep the bucket private and enable its provider-level public-access block. The
+API writes encrypted objects and stores `s3://` references rather than public
+URLs. In staging/production, remote storage is mandatory; local fallback is
+limited to development/test.
+
+## Neon connection split
+
+Use a pooled Neon endpoint in `DATABASE_URL` and a direct endpoint only in
+`ALEMBIC_DATABASE_URL` for controlled migrations. For asyncpg, use TLS with
+`?sslmode=require`; the application translates it to asyncpg's `ssl=require`
+and strips unsupported libpq `channel_binding` query text. Do not pass
+`channel_binding` as an asyncpg connection keyword.
+
+For hosted free-tier connection limits:
+
+```bash
+DB_POOL_SIZE=3
+DB_MAX_OVERFLOW=2
 ```
 
 ## Auth

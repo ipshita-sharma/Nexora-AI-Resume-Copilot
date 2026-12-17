@@ -1,8 +1,9 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, DbSession
 from app.services.ai.assistant_service import ask_career_ai
+from app.services.ai.quota import reserve_ai_quota
 
 router = APIRouter()
 
@@ -13,7 +14,8 @@ class AssistantRequest(BaseModel):
 
 
 @router.post("/assistant")
-async def assistant_chat(payload: AssistantRequest, _current_user: CurrentUser):
+async def assistant_chat(payload: AssistantRequest, current_user: CurrentUser, db: DbSession):
+    await reserve_ai_quota(db, current_user.id)
 
     response = await ask_career_ai(payload.message, payload.resume_text)
 

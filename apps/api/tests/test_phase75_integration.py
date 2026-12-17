@@ -31,6 +31,23 @@ async def _create_temp_tables(connection) -> None:
         await connection.execute(
             text(f'CREATE TEMP TABLE "{table}" ON COMMIT PRESERVE ROWS AS TABLE public."{table}" WITH NO DATA')
         )
+    await connection.execute(
+        text(
+            """
+            CREATE TEMP TABLE ai_quota_windows (
+                id VARCHAR(36) PRIMARY KEY,
+                scope VARCHAR(16) NOT NULL,
+                subject VARCHAR(128) NOT NULL,
+                window_start TIMESTAMP NOT NULL,
+                request_count INTEGER NOT NULL,
+                CONSTRAINT uq_ai_quota_window_scope_subject_start
+                    UNIQUE (scope, subject, window_start),
+                CONSTRAINT ck_ai_quota_window_count_nonnegative
+                    CHECK (request_count >= 0)
+            ) ON COMMIT PRESERVE ROWS
+            """
+        )
+    )
     await connection.commit()
 
 
@@ -123,6 +140,11 @@ def _roadmap_payload(topic_prefix: str) -> dict:
 @pytest.mark.asyncio
 async def test_isolated_identity_ownership_roadmap_replacement_and_profile_sync(monkeypatch):
     from app.api.v1 import learning as learning_api
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("AI_USER_REQUESTS_PER_MINUTE", "20")
+    monkeypatch.setenv("AI_GLOBAL_REQUESTS_PER_MINUTE", "40")
+    get_settings.cache_clear()
 
     contexts = {
         "Bearer original-synthetic-token": UserContext(id=ORIGINAL_ID, email="original@example.invalid"),
@@ -267,3 +289,4 @@ async def test_isolated_identity_ownership_roadmap_replacement_and_profile_sync(
                 f"Original synthetic topic {index}" for index in range(17)
             }
             assert {item.topic for item in isolated_recommendations} == {"Second SQL", "Second Testing"}
+    get_settings.cache_clear()

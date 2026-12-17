@@ -5,6 +5,7 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import desc, select
+from starlette.background import BackgroundTask
 
 from app.api.deps import CurrentUser, DbSession
 from app.models.resume import Resume
@@ -14,6 +15,7 @@ from app.schemas.resume import (
     ResumeGenerateRequest,
     ResumeHistoryItem,
 )
+from app.services.ai.quota import reserve_ai_quota
 from app.services.ai.resume_analyzer import ResumeAnalyzer
 from app.services.ai.resume_engine import ResumeEngine
 from app.services.ai.resume_parser import parse_resume_file
@@ -29,7 +31,8 @@ async def extract_resume(_current_user: CurrentUser, file: UploadFile = File(...
     return {"text": text}
 
 @router.post("/generate")
-async def generate_resume(payload: ResumeGenerateRequest, _current_user: CurrentUser):
+async def generate_resume(payload: ResumeGenerateRequest, current_user: CurrentUser, db: DbSession):
+    await reserve_ai_quota(db, current_user.id)
     return await ResumeEngine().generate_resume(
         resume_text=payload.resume_text,
         target_role=payload.target_role,
@@ -59,11 +62,16 @@ async def export_resume(payload: ResumeExportRequest, _current_user: CurrentUser
     export_dir = Path("exports")
     export_dir.mkdir(parents=True, exist_ok=True)
     file_path = export_dir / f"{uuid4()}_resume.docx"
-    export_resume_docx(content, str(file_path))
+    try:
+        export_resume_docx(content, str(file_path))
+    except Exception:
+        file_path.unlink(missing_ok=True)
+        raise
     return FileResponse(
         file_path,
         filename="AI_Optimized_Resume.docx",
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        background=BackgroundTask(file_path.unlink, missing_ok=True),
     )
 
 @router.post("/analyze", response_model=ResumeAnalyzeResponse)
@@ -80,6 +88,7 @@ async def analyze_resume(
     if not text:
         raise HTTPException(status_code=400, detail="Upload a readable PDF or provide resume_text.")
 
+    await reserve_ai_quota(db, user.id)
     analysis = await ResumeAnalyzer().analyze(text, target_role=target_role, job_description=job_description)
 
     # Persist the upload only after AI parsing/validation succeeds so failed

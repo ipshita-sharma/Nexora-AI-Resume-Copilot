@@ -9,6 +9,7 @@ from alembic import context
 from app import models  # noqa: F401
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.urls import normalize_asyncpg_url
 
 config = context.config
 
@@ -16,7 +17,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-database_url = os.getenv("ALEMBIC_DATABASE_URL") or settings.database_url
+database_url = normalize_asyncpg_url(os.getenv("ALEMBIC_DATABASE_URL") or settings.database_url)
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata

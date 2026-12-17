@@ -1,8 +1,13 @@
+import mimetypes
 import re
 from pathlib import Path
 from uuid import uuid4
 
 from app.core.config import get_settings
+
+
+class StorageProviderError(RuntimeError):
+    """A durable document store is unavailable or unsafe for this environment."""
 
 
 class StorageProvider:
@@ -12,7 +17,13 @@ class StorageProvider:
             return await self._cloudinary(content, filename)
         if settings.storage_provider == "s3":
             return await self._s3(content, filename)
+        if settings.app_env in {"staging", "production"}:
+            raise StorageProviderError("Local document storage is not allowed outside development")
         return self._local(content, filename)
+
+    @staticmethod
+    def _allow_local_fallback() -> bool:
+        return get_settings().app_env in {"development", "test"}
 
     @staticmethod
     def _safe_storage_name(filename: str) -> str:
@@ -40,10 +51,13 @@ class StorageProvider:
                 content,
                 resource_type="raw",
                 public_id=StorageProvider._safe_storage_name(filename),
+                type="authenticated",
             )
             return str(result["secure_url"])
-        except Exception:  # noqa: BLE001 - provider failures intentionally fall back to local storage.
-            return StorageProvider._local(content, filename)
+        except Exception as exc:
+            if StorageProvider._allow_local_fallback():
+                return StorageProvider._local(content, filename)
+            raise StorageProviderError("Cloud document storage failed") from exc
 
     @staticmethod
     async def _s3(content: bytes, filename: str) -> str:
@@ -52,10 +66,21 @@ class StorageProvider:
 
             settings = get_settings()
             if not settings.s3_bucket:
-                return StorageProvider._local(content, filename)
+                raise StorageProviderError("S3_BUCKET is required for S3 document storage")
             key = f"resumes/{StorageProvider._safe_storage_name(filename)}"
             client = boto3.client("s3", region_name=settings.aws_region)
-            client.put_object(Bucket=settings.s3_bucket, Key=key, Body=content)
+            content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            client.put_object(
+                Bucket=settings.s3_bucket,
+                Key=key,
+                Body=content,
+                ContentType=content_type,
+                ServerSideEncryption="AES256",
+            )
             return f"s3://{settings.s3_bucket}/{key}"
-        except Exception:  # noqa: BLE001 - provider failures intentionally fall back to local storage.
-            return StorageProvider._local(content, filename)
+        except StorageProviderError:
+            raise
+        except Exception as exc:
+            if StorageProvider._allow_local_fallback():
+                return StorageProvider._local(content, filename)
+            raise StorageProviderError("S3 document storage failed") from exc

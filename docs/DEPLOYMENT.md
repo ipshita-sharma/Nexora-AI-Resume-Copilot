@@ -18,36 +18,41 @@ NEXT_PUBLIC_API_URL=https://your-api.onrender.com
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_...
 ```
 
-## Backend on Render or Railway
+## Backend on Render Free
 
 Project root: `apps/api`
 
-Build command:
+Render Blueprint settings:
 
 ```bash
-pip install -e .
+runtime: python
+plan: free
+rootDir: apps/api
+buildCommand: pip install --no-cache-dir .
+startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+healthCheckPath: /health
 ```
 
-Pre-deploy command:
+The free web service does not run a `preDeployCommand`. Apply migrations
+manually from a trusted workstation against the fresh deployment database:
 
 ```bash
-alembic upgrade head
-```
-
-Start command:
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port $PORT
+cd apps/api
+ALEMBIC_DATABASE_URL='postgresql+asyncpg://USER:PASSWORD@DIRECT-NEON-HOST/DATABASE?sslmode=require' \
+  alembic upgrade head
 ```
 
 Required environment variables:
 
 ```bash
-DATABASE_URL=postgresql+asyncpg://...
+APP_ENV=production
+DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@POOLER-NEON-HOST/DATABASE?sslmode=require
+DB_POOL_SIZE=3
+DB_MAX_OVERFLOW=2
 BACKEND_CORS_ORIGINS=https://your-domain.vercel.app
-CLERK_JWT_ISSUER=https://your-instance.clerk.accounts.dev
+CLERK_JWT_ISSUER=https://your-production-clerk-issuer
 CLERK_SECRET_KEY=sk_live_...
-CLERK_JWT_KEY=<PEM public key if secret-key JWKS verification is not used>
+CLERK_JWT_KEY=<optional PEM public key when secret-key verification is not used>
 CLERK_AUTHORIZED_PARTIES=https://your-domain.vercel.app
 CLERK_AUDIENCE=
 ALLOW_ANONYMOUS_DEMO=false
@@ -55,7 +60,18 @@ AI_PROVIDER=groq
 GROQ_API_KEY=...
 GROQ_MODEL=openai/gpt-oss-120b
 GROQ_FAST_MODEL=openai/gpt-oss-20b
+AI_USER_REQUESTS_PER_MINUTE=4
+AI_GLOBAL_REQUESTS_PER_MINUTE=8
+STORAGE_PROVIDER=s3
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+AWS_REGION=us-east-1
+S3_BUCKET=private-nexora-documents
 ```
+
+The `render.yaml` file contains these free-service settings and intentionally
+does not run migrations. The service binds to Render's `$PORT` and uses
+`/health` for readiness. Never place the direct migration URL in the repo.
 
 OpenAI remains supported:
 
@@ -73,7 +89,7 @@ GOOGLE_API_KEY=...
 GEMINI_MODEL=gemini-2.0-flash
 ```
 
-## Database on Neon or Supabase
+## Database on Neon
 
 Use PostgreSQL. If available, enable:
 
@@ -82,15 +98,28 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 ```
 
-The FastAPI app creates tables automatically only in development and test environments. Production does not call `Base.metadata.create_all`.
+Use a fresh Neon database for the hosted demo. The FastAPI app creates tables
+automatically only in development and test environments. Production does not
+call `Base.metadata.create_all`.
 
-Production deployments must run the migration command as a single release/pre-deploy step before starting application workers:
+Use Neon’s pooled endpoint for the running application and its direct endpoint
+for Alembic. The application uses SQLAlchemy’s asyncpg dialect and translates
+`sslmode=require` to asyncpg’s `ssl=require`. asyncpg does not accept libpq’s
+`channel_binding` keyword through SQLAlchemy, so do not append
+`channel_binding=require` to an asyncpg URL; the normalizer removes it if a
+provider-generated URL contains it. TLS remains required.
 
 ```bash
-alembic upgrade head
+DATABASE_URL='postgresql+asyncpg://USER:PASSWORD@POOLER-NEON-HOST/DATABASE?sslmode=require'
+ALEMBIC_DATABASE_URL='postgresql+asyncpg://USER:PASSWORD@DIRECT-NEON-HOST/DATABASE?sslmode=require'
 ```
 
-On Render this is configured as `preDeployCommand` in `infra/render.yaml`. Render availability for `preDeployCommand` depends on the selected service configuration and plan. A failed pre-deploy command must stop the deployment before application traffic is served. If the selected deployment does not support it, run the same command once as a dedicated release job before starting the web containers; do not run migrations independently from every worker.
+Run `ALEMBIC_DATABASE_URL=... alembic upgrade head` once from the trusted
+workstation. Do not run migrations independently from every worker.
+
+The default pool is intentionally conservative (`DB_POOL_SIZE=3`,
+`DB_MAX_OVERFLOW=2`) for a free backend and Neon connection limits. Local
+PostgreSQL URLs remain supported.
 
 The existing local `copilot` database was adopted at baseline revision `22ca288a56d8` only after backup and isolated-restore verification. The integrity-constraint revision `31bc43bc1d08` was subsequently applied after backup, isolated-restore, schema-equivalence, and data-integrity verification. Any future migration must still follow the same backup and deployment review process.
 
@@ -109,3 +138,37 @@ Services:
 - API: `http://localhost:8000`
 - Docs: `http://localhost:8000/docs`
 - PostgreSQL: `localhost:5432`
+
+## Storage and free-tier limits
+
+Render's local filesystem is ephemeral. Keep `STORAGE_PROVIDER=local` only for
+development/test. In hosted environments use a private S3-compatible bucket
+with public access blocked, or Cloudinary uploads with `type=authenticated` and
+time-limited signed download URLs. The API stores S3 objects as private `s3://`
+references and never exposes a public resume URL. Cloudinary authenticated raw
+assets likewise require signed access. A remote provider failure returns a
+sanitized 503; production never silently falls back to local disk.
+
+DOCX exports are streamed and removed from the temporary `exports/` directory
+after the response completes. PDF reports are generated in memory.
+
+Sentence-transformer/PyTorch support is optional because it is too heavy for a
+512 MB free instance. The default install uses deterministic hashing
+embeddings. For local ML development, install the optional extra:
+
+```bash
+pip install -e ".[dev,ml]"
+```
+
+## Public-demo safeguards
+
+Keep Clerk authentication enabled, set `ALLOW_ANONYMOUS_DEMO=false`, restrict
+`BACKEND_CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES` to the deployed Vercel
+origin, and use the instance's supported zero-cost hosted Clerk domain. A
+custom Clerk domain is optional for this portfolio deployment. AI requests are
+authenticated and reserved in PostgreSQL-backed per-user and global minute
+windows before provider retries, returning HTTP 429 when limits are reached.
+
+The public demo should use synthetic resumes only. Do not migrate local
+uploads, exports, database dumps, or personal records into Neon or remote
+storage.

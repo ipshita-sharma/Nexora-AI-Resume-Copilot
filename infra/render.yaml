@@ -1,15 +1,22 @@
 services:
   - type: web
     name: career-copilot-api
-    env: python
+    runtime: python
+    plan: free
     region: oregon
     rootDir: apps/api
-    buildCommand: pip install .
-    preDeployCommand: alembic upgrade head
+    buildCommand: pip install --no-cache-dir .
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
+      - key: APP_ENV
+        value: production
       - key: DATABASE_URL
         sync: false
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
       - key: BACKEND_CORS_ORIGINS
         value: https://your-vercel-domain.vercel.app
       - key: AI_PROVIDER
@@ -36,3 +43,9 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_FAST_MODEL
         value: openai/gpt-oss-20b
+      - key: AI_USER_REQUESTS_PER_MINUTE
+        value: "4"
+      - key: AI_GLOBAL_REQUESTS_PER_MINUTE
+        value: "8"
+      - key: STORAGE_PROVIDER
+        sync: false

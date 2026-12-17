@@ -14,6 +14,7 @@ from app.schemas.interview import (
     InterviewStartResponse,
 )
 from app.services.ai.interview_engine import InterviewEngine
+from app.services.ai.quota import reserve_ai_quota
 from app.services.security.users import ensure_user
 
 router = APIRouter()
@@ -27,6 +28,7 @@ def _append_transcript_turn(transcript: list[dict] | None, turn: dict) -> list[d
 @router.post("/start", response_model=InterviewStartResponse)
 async def start_interview(payload: InterviewStartRequest, current_user: CurrentUser, db: DbSession):
     user = await ensure_user(db, current_user)
+    await reserve_ai_quota(db, user.id)
     result = await InterviewEngine().start(
         role=payload.role,
         difficulty=payload.difficulty,
@@ -66,6 +68,7 @@ async def answer_question(payload: InterviewAnswerRequest, current_user: Current
                 if isinstance(existing_feedback, dict):
                     return existing_feedback
 
+    await reserve_ai_quota(db, current_user.id)
     result = await InterviewEngine().evaluate_answer(
         question=payload.question,
         answer=payload.answer,
@@ -109,6 +112,7 @@ async def final_feedback(interview_id: str, current_user: CurrentUser, db: DbSes
         return interview.feedback
     if not interview.transcript:
         raise HTTPException(status_code=400, detail="Submit at least one answer before completing the interview")
+    await reserve_ai_quota(db, current_user.id)
     feedback = await InterviewEngine().final_feedback(interview.transcript or [], interview.role)
     interview.feedback = feedback
     interview.status = "completed"
