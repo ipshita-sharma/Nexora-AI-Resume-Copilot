@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy.dialects.postgresql.asyncpg import dialect
 from sqlalchemy.engine import make_url
 
@@ -32,3 +33,36 @@ def test_conservative_pool_defaults_are_explicit(monkeypatch):
     settings = Settings(_env_file=None)
     assert settings.db_pool_size == 3
     assert settings.db_max_overflow == 2
+
+
+def test_production_hosted_demo_accepts_explicit_clerk_development_configuration(monkeypatch):
+    from app.core.config import Settings
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CLERK_HOSTED_DEMO", "true")
+    monkeypatch.setenv("CLERK_JWT_ISSUER", "https://nexora.clerk.accounts.dev")
+    monkeypatch.setenv("CLERK_SECRET_KEY", "sk_test_synthetic")
+    monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES", "https://nexora.vercel.app")
+    monkeypatch.setenv("STORAGE_PROVIDER", "s3")
+    monkeypatch.setenv("S3_BUCKET", "private-nexora")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.app_env == "production"
+    assert settings.clerk_hosted_demo is True
+    assert settings.allow_anonymous_demo is False
+
+
+def test_hosted_demo_rejects_non_development_clerk_issuer(monkeypatch):
+    from app.core.config import Settings
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CLERK_HOSTED_DEMO", "true")
+    monkeypatch.setenv("CLERK_JWT_ISSUER", "https://clerk.example.com")
+    monkeypatch.setenv("CLERK_SECRET_KEY", "sk_test_synthetic")
+    monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES", "https://nexora.vercel.app")
+    monkeypatch.setenv("STORAGE_PROVIDER", "s3")
+    monkeypatch.setenv("S3_BUCKET", "private-nexora")
+
+    with pytest.raises(ValueError, match="CLERK_HOSTED_DEMO"):
+        Settings(_env_file=None)

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import and_, delete, or_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,24 +29,39 @@ async def reserve_ai_quota(db: AsyncSession, user_id: str) -> None:
     """
     settings = get_settings()
     now = _minute_start(datetime.now(UTC))
+    day_start = now.replace(hour=0, minute=0)
     attempt_cost = max(1, settings.ai_retry_count + 1)
-    subjects = [("user", user_id, settings.ai_user_requests_per_minute), ("global", "global", settings.ai_global_requests_per_minute)]
+    subjects = [
+        ("user", user_id, settings.ai_user_requests_per_minute, now),
+        ("global", "global", settings.ai_global_requests_per_minute, now),
+        ("user_daily", user_id, settings.ai_user_requests_per_day, day_start),
+        ("global_daily", "global", settings.ai_global_requests_per_day, day_start),
+    ]
 
     await db.execute(
         delete(AIQuotaWindow).where(
-            AIQuotaWindow.window_start < now - timedelta(minutes=2),
+            or_(
+                and_(
+                    AIQuotaWindow.scope.in_(["user", "global"]),
+                    AIQuotaWindow.window_start < now - timedelta(minutes=2),
+                ),
+                and_(
+                    AIQuotaWindow.scope.in_(["user_daily", "global_daily"]),
+                    AIQuotaWindow.window_start < day_start,
+                ),
+            ),
             AIQuotaWindow.subject.in_([user_id, "global"]),
         )
     )
 
     try:
-        for scope, subject, limit in subjects:
+        for scope, subject, limit, window_start in subjects:
             statement = (
                 insert(AIQuotaWindow)
                 .values(
                     scope=scope,
                     subject=subject,
-                    window_start=now,
+                    window_start=window_start,
                     request_count=attempt_cost,
                 )
                 .on_conflict_do_update(

@@ -7,8 +7,9 @@ A production-style full-stack AI SaaS platform for students and job seekers. It 
 - Frontend: Next.js App Router, TypeScript, Tailwind CSS, shadcn-style UI primitives, Framer Motion, Recharts, Clerk
 - Backend: FastAPI, SQLAlchemy 2.0, PostgreSQL, LangChain-compatible AI services
 - AI/NLP: provider abstraction for Groq, Gemini, and OpenAI, sentence-transformer embeddings with deterministic fallbacks, semantic similarity, structured feedback pipelines
-- Storage: local storage in development with Cloudinary/S3 extension points
-- Deployment: Vercel frontend, Render/Railway backend, Neon/Supabase/PostgreSQL database
+- Storage: local storage in development with private S3-compatible storage
+  (including Supabase Storage) or authenticated Cloudinary
+- Deployment: Vercel frontend, Render backend, Neon PostgreSQL, Supabase Storage, Clerk, and Groq
 
 ## Product Modules
 
@@ -167,8 +168,8 @@ Database on Neon:
 
 Hosted document storage must be private S3-compatible storage or authenticated
 Cloudinary. Local disk is development-only, and the public demo should use
-synthetic records. Authenticated per-user/global AI minute limits protect the
-shared Groq quota.
+synthetic records. Authenticated per-user/global AI minute and daily limits
+reserve provider attempts, including retries, to protect the shared Groq quota.
 
 ## Development Notes
 

@@ -35,6 +35,8 @@ services:
         sync: false
       - key: CLERK_AUDIENCE
         sync: false
+      - key: CLERK_HOSTED_DEMO
+        value: "false"
       - key: ALLOW_ANONYMOUS_DEMO
         value: "false"
       - key: GROQ_API_KEY
@@ -47,5 +49,23 @@ services:
         value: "4"
       - key: AI_GLOBAL_REQUESTS_PER_MINUTE
         value: "8"
+      - key: AI_USER_REQUESTS_PER_DAY
+        value: "20"
+      - key: AI_GLOBAL_REQUESTS_PER_DAY
+        value: "80"
       - key: STORAGE_PROVIDER
         sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: us-east-1
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: "false"
+      - key: S3_SERVER_SIDE_ENCRYPTION
+        value: "true"

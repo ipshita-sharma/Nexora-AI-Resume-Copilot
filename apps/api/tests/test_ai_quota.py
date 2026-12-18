@@ -81,3 +81,36 @@ async def test_ai_quota_enforces_global_limit_across_users(monkeypatch):
     finally:
         await engine.dispose()
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_ai_quota_enforces_daily_attempt_budget_and_includes_retries(monkeypatch):
+    monkeypatch.setenv("AI_USER_REQUESTS_PER_MINUTE", "100")
+    monkeypatch.setenv("AI_GLOBAL_REQUESTS_PER_MINUTE", "100")
+    monkeypatch.setenv("AI_USER_REQUESTS_PER_DAY", "2")
+    monkeypatch.setenv("AI_GLOBAL_REQUESTS_PER_DAY", "100")
+    monkeypatch.setenv("AI_RETRY_COUNT", "1")
+    get_settings.cache_clear()
+
+    from app.db.session import engine
+
+    try:
+        async with engine.connect() as connection:
+            await _create_quota_table(connection)
+            async with AsyncSession(bind=connection, expire_on_commit=False) as session:
+                await reserve_ai_quota(session, "synthetic-daily-user")
+                with pytest.raises(AIQuotaExceeded) as exc_info:
+                    await reserve_ai_quota(session, "synthetic-daily-user")
+
+                assert exc_info.value.scope == "user_daily"
+                row = await session.scalar(
+                    select(AIQuotaWindow).where(
+                        AIQuotaWindow.scope == "user_daily",
+                        AIQuotaWindow.subject == "synthetic-daily-user",
+                    )
+                )
+                assert row is not None
+                assert row.request_count == 2
+    finally:
+        await engine.dispose()
+        get_settings.cache_clear()

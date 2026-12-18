@@ -55,6 +55,8 @@ CLERK_SECRET_KEY=sk_live_...
 CLERK_JWT_KEY=<optional PEM public key when secret-key verification is not used>
 CLERK_AUTHORIZED_PARTIES=https://your-domain.vercel.app
 CLERK_AUDIENCE=
+# Set true only for the explicit hosted portfolio demo using Clerk Development keys.
+CLERK_HOSTED_DEMO=false
 ALLOW_ANONYMOUS_DEMO=false
 AI_PROVIDER=groq
 GROQ_API_KEY=...
@@ -62,12 +64,32 @@ GROQ_MODEL=openai/gpt-oss-120b
 GROQ_FAST_MODEL=openai/gpt-oss-20b
 AI_USER_REQUESTS_PER_MINUTE=4
 AI_GLOBAL_REQUESTS_PER_MINUTE=8
+AI_USER_REQUESTS_PER_DAY=20
+AI_GLOBAL_REQUESTS_PER_DAY=80
 STORAGE_PROVIDER=s3
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
 S3_BUCKET=private-nexora-documents
+S3_ENDPOINT_URL=https://<project-ref>.storage.supabase.co/storage/v1/s3
+S3_FORCE_PATH_STYLE=true
+S3_SERVER_SIDE_ENCRYPTION=false
 ```
+
+For Supabase Storage, generate S3 credentials in the Supabase Storage S3
+configuration and keep them server-side. Use a private bucket and the direct
+storage endpoint above. Supabase manages encryption at rest; its S3 endpoint
+does not accept the `x-amz-server-side-encryption` header, so keep
+`S3_SERVER_SIDE_ENCRYPTION=false`. Do not use Supabase browser, anonymous, or
+service-role keys for this S3 adapter.
+
+The adapter passes the configured endpoint, credentials, region, and path-style
+addressing to boto3. In production, storage configuration is mandatory and
+remote-storage failures never fall back to local disk.
+
+The application also keeps its existing 5 MB per-upload limit. Supabase Free
+provides the provider-level storage and egress restrictions; no paid storage
+upgrade is required for the configured zero-cost limits.
 
 The `render.yaml` file contains these free-service settings and intentionally
 does not run migrations. The service binds to Render's `$PORT` and uses
@@ -164,11 +186,40 @@ pip install -e ".[dev,ml]"
 
 Keep Clerk authentication enabled, set `ALLOW_ANONYMOUS_DEMO=false`, restrict
 `BACKEND_CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES` to the deployed Vercel
-origin, and use the instance's supported zero-cost hosted Clerk domain. A
-custom Clerk domain is optional for this portfolio deployment. AI requests are
-authenticated and reserved in PostgreSQL-backed per-user and global minute
-windows before provider retries, returning HTTP 429 when limits are reached.
+origin. AI requests are authenticated and reserved in PostgreSQL-backed
+per-user and global minute and daily windows before provider retries, returning
+HTTP 429 when limits are reached.
 
 The public demo should use synthetic resumes only. Do not migrate local
 uploads, exports, database dumps, or personal records into Neon or remote
 storage.
+
+### Zero-cost hosted Clerk Development demo
+
+Clerk Production requires a domain owned and configured by the operator. If a
+custom domain is not available, the hosted portfolio can explicitly use the
+existing Clerk Development instance while retaining `APP_ENV=production` and
+all authentication safeguards:
+
+```bash
+# Vercel frontend
+NEXT_PUBLIC_APP_URL=https://your-project.vercel.app
+NEXT_PUBLIC_API_URL=https://your-api.onrender.com
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
+
+# Render backend
+APP_ENV=production
+CLERK_HOSTED_DEMO=true
+CLERK_JWT_ISSUER=https://your-instance.clerk.accounts.dev
+CLERK_SECRET_KEY=sk_test_...
+CLERK_AUTHORIZED_PARTIES=https://your-project.vercel.app
+BACKEND_CORS_ORIGINS=https://your-project.vercel.app
+ALLOW_ANONYMOUS_DEMO=false
+```
+
+`CLERK_HOSTED_DEMO=true` is accepted only with `APP_ENV=production`, an
+HTTPS `.clerk.accounts.dev` issuer, and a Clerk Development secret key. It does
+not enable anonymous access or automatic schema creation. This is a hosted
+development-instance demo, not Clerk Production certification. For Clerk
+Production, set `CLERK_HOSTED_DEMO=false` and use production keys and issuer
+after configuring an owned domain.

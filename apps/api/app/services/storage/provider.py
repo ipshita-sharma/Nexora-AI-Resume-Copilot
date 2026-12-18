@@ -3,6 +3,9 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
+import boto3
+from botocore.config import Config
+
 from app.core.config import get_settings
 
 
@@ -62,21 +65,34 @@ class StorageProvider:
     @staticmethod
     async def _s3(content: bytes, filename: str) -> str:
         try:
-            import boto3
-
             settings = get_settings()
             if not settings.s3_bucket:
                 raise StorageProviderError("S3_BUCKET is required for S3 document storage")
             key = f"resumes/{StorageProvider._safe_storage_name(filename)}"
-            client = boto3.client("s3", region_name=settings.aws_region)
-            content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-            client.put_object(
-                Bucket=settings.s3_bucket,
-                Key=key,
-                Body=content,
-                ContentType=content_type,
-                ServerSideEncryption="AES256",
+            client = boto3.client(
+                "s3",
+                endpoint_url=settings.s3_endpoint_url,
+                region_name=settings.aws_region,
+                aws_access_key_id=settings.aws_access_key_id,
+                aws_secret_access_key=settings.aws_secret_access_key,
+                config=Config(
+                    s3={
+                        "addressing_style": "path"
+                        if settings.s3_force_path_style
+                        else "auto"
+                    }
+                ),
             )
+            content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            put_args = {
+                "Bucket": settings.s3_bucket,
+                "Key": key,
+                "Body": content,
+                "ContentType": content_type,
+            }
+            if settings.s3_server_side_encryption:
+                put_args["ServerSideEncryption"] = "AES256"
+            client.put_object(**put_args)
             return f"s3://{settings.s3_bucket}/{key}"
         except StorageProviderError:
             raise

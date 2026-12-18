@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     ai_retry_count: int = Field(default=1, ge=0, le=3)
     ai_user_requests_per_minute: int = Field(default=4, ge=1, le=100)
     ai_global_requests_per_minute: int = Field(default=8, ge=1, le=1_000)
+    ai_user_requests_per_day: int = Field(default=20, ge=1, le=100_000)
+    ai_global_requests_per_day: int = Field(default=80, ge=1, le=100_000)
     db_pool_size: int = Field(default=3, ge=1, le=20)
     db_max_overflow: int = Field(default=2, ge=0, le=20)
 
@@ -33,6 +35,7 @@ class Settings(BaseSettings):
     clerk_jwt_key: str | None = None
     clerk_authorized_parties: str | None = None
     clerk_audience: str | None = None
+    clerk_hosted_demo: bool = False
     allow_anonymous_demo: bool = False
 
     ai_provider: Literal["mock", "openai", "gemini", "groq"] = "groq"
@@ -53,6 +56,9 @@ class Settings(BaseSettings):
     aws_secret_access_key: str | None = None
     aws_region: str = "us-east-1"
     s3_bucket: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_force_path_style: bool = False
+    s3_server_side_encryption: bool = True
 
     @computed_field
     @property
@@ -80,6 +86,19 @@ class Settings(BaseSettings):
                 raise ValueError("CLERK_SECRET_KEY or CLERK_JWT_KEY is required outside local development")
             if not self.authorized_parties:
                 raise ValueError("CLERK_AUTHORIZED_PARTIES is required outside local development")
+        if self.clerk_hosted_demo:
+            if self.app_env != "production":
+                raise ValueError("CLERK_HOSTED_DEMO is only supported with APP_ENV=production")
+            issuer = (self.clerk_jwt_issuer or "").rstrip("/")
+            if not issuer.startswith("https://") or not issuer.endswith(".clerk.accounts.dev"):
+                raise ValueError(
+                    "CLERK_HOSTED_DEMO requires a Clerk Development issuer ending in "
+                    ".clerk.accounts.dev"
+                )
+            if self.clerk_secret_key and not self.clerk_secret_key.startswith("sk_test_"):
+                raise ValueError("CLERK_HOSTED_DEMO requires a Clerk Development secret key")
+        if self.app_env in {"staging", "production"} and self.storage_provider == "local":
+            raise ValueError("STORAGE_PROVIDER=local is not allowed outside local development")
         return self
 
 
